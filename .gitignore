@@ -35,3 +35,6 @@ public/admin/amplify.js
 public/admin/auth.js
 
 README.txt
+# Python Lambda caches
+__pycache__/
+*.pyc
