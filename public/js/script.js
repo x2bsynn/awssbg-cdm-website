@@ -308,22 +308,18 @@ function cover(event) {
   img.width = 1920;
   img.height = 1080;
   img.loading = "lazy";
-  const source = safeImage(
-    eventCovers[event.eventId] ||
-      event.coverImageUrl ||
-      event.imageUrl ||
-      event.coverImage ||
-      event.image,
-  );
-  img.src = source || poster(event);
-  if (source)
-    img.addEventListener(
-      "error",
-      () => {
-        img.src = poster(event);
-      },
-      { once: true },
-    );
+  const sources = [...new Set([
+    event.coverImageUrl, event.imageUrl, event.coverImage, event.image,
+    eventCovers[event.eventId],
+  ].map(safeImage).filter(Boolean))];
+  sources.push(poster(event));
+  function nextCover() {
+    const source = sources.shift();
+    if (source) img.src = source;
+    if (!sources.length) img.removeEventListener("error", nextCover);
+  }
+  img.addEventListener("error", nextCover);
+  nextCover();
   return img;
 }
 const icons = {
