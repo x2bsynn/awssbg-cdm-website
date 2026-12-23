@@ -8,7 +8,7 @@
     - "Rows per page" (25 / 50 / 75 / 100, default 25) and page buttons
 
   How it fits with the rest of the app
-    - dashboard.js, members.js, registrations.js and reports.js only draw the table
+    - dashboard.js, and reports.js only draw the table
       rows. They do NOT slice rows into pages, because this file does that for all tables.
     - dashboard-shell.js calls enhanceAllTables() whenever the page changes, so new
       tables (for example inside a dialog) are enhanced automatically.
@@ -383,7 +383,7 @@ export function enhanceTable(table) {
   }
 
   // ---------- reacting to data changes made by other files ----------
-  // When dashboard.js, members.js, etc. replace the rows (after loading, saving or
+  // When dashboard.js, reports.js, etc. replace the rows (after loading, saving or
   // deleting something), read the new rows and redraw, keeping search/sort/filters.
   const tableBodyObserver = new MutationObserver(() => {
     dataRows = readDataRowsFromTableBody();

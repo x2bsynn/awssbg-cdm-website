@@ -5,7 +5,7 @@
   worked out in Philippine time (Asia/Manila). The new year starts by itself on
   August 1, so administrators never have to switch it manually.
 
-  Imported by: dashboard.js, dashboard-shell.js, members.js, registrations.js,
+  Imported by: dashboard.js, dashboard-shell.js,
   reports.js and academic.js. Keeping the rules here means every page agrees on
   what "the current academic year" means.
 

@@ -14,8 +14,8 @@ import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
 /*
   Dashboard operations module.
   Handles Cognito authorization, events, officer records, officer/modals,
-  dropdowns, custom pickers, and event/registration workspace interactions.
-  Uses ay.js for academic-year logic and members.js for shared member data.
+  dropdowns, custom pickers, and event workspace interactions.
+  Uses ay.js for academic-year logic.
 */
 import { fetchAuthSession, getCurrentUser, signOut } from "../amplify.js";
 import {
@@ -912,17 +912,15 @@ const VIEWS = {
   officers: "officers-management",
   structure: "officers-management",
   settings: "settings-view",
-  members: "members-view",
   reports: "reports-view",
 };
 const VIEW_LABELS = {
   overview: "Overview",
-  events: "Registration & Events",
+  events: "Events",
   organization: "Officers & Structure",
   officers: "Officers & Structure",
   structure: "Officers & Structure",
   settings: "Settings",
-  members: "Members",
   reports: "Reports & Analytics",
 };
 
@@ -957,7 +955,7 @@ function setOrgMode(mode, animate = true) {
 /**
  * Shows one section of the dashboard and hides all the others.
  *
- * @param {*} view - The name of the page, for example "overview", "events" or "members".
+ * @param {*} view - The name of the page, for example "overview", "events" or "organization".
  */
 function showWorkspace(view = "overview") {
   if (!VIEWS[view]) return;
@@ -3335,7 +3333,7 @@ async function initializeDashboardForAdministrator(verifiedSession) {
   // (for example a temporary network problem) without blocking the other.
   await Promise.allSettled([loadEvents(), loadOfficers()]);
 
-  // Open the page named in the address bar (for example "#members"), or the
+  // Open the page named in the address bar (for example "#events"), or the
   // Overview by default. dashboard-shell.js keeps the address bar up to date.
   const requestedViewName = window.location.hash.replace(/^#\/?/, "");
   showWorkspace(VIEWS[requestedViewName] ? requestedViewName : "overview");

@@ -2,10 +2,7 @@
   Dashboard shell and overview module.
   Handles navigation, theme/sidebar state, the academic-year selector,
   Overview metrics, Settings, and shared table enhancement startup.
-  Imports member, registration, report, and academic-year modules.
 */
-import { getMembershipStatistics, getRecentRenewals } from "./members.js";
-import { getRegistrationStatistics, getRecentRegistrations } from "./registrations.js";
 import { escapeHtml, formatDate, getElementById, getLoadedDashboardData } from "./utilities.js";
 import "./reports.js";
 import { enhanceAllTables } from "./table-standard.js";
@@ -15,7 +12,6 @@ import {
   academicYearSelection,
   formatAcademicYearLabel,
   getAcademicYearDateRange,
-  getAcademicYearOfDate,
   getTodayInManila,
   getOfficerSeatsForAcademicYear,
   getAcademicYearChoices,
@@ -105,8 +101,7 @@ const createIconSvg = (iconName) =>
 const NAVIGATION_ITEMS = [
   ["overview", "Overview", "dash"],
   ["organization", "Officers & Structure", "tree"],
-  ["events", "Registration & Events", "cal"],
-  ["members", "Members", "users"],
+  ["events", "Events", "cal"],
   ["reports", "Reports & Analytics", "chart"],
   ["settings", "Settings", "sliders"],
 ];
@@ -255,7 +250,7 @@ const KNOWN_VIEW_NAMES = new Set([
 ]);
 
 /**
- * Reads the page name from the address bar, for example ".../dashboard.html#members".
+ * Reads the page name from the address bar, for example ".../dashboard.html#events".
  * This is what makes links, the Back/Forward buttons and page refreshes land on
  * the right page without reloading the whole site.
  *
@@ -270,7 +265,7 @@ function getViewNameFromAddressBar() {
  * Shows another dashboard page: highlights its menu item, tells dashboard.js
  * to display the matching section, and records the move in the browser history.
  *
- * @param {string} viewName - The page to open, for example "members".
+ * @param {string} viewName - The page to open, for example "events".
  * @param {{shouldUpdateHistory?: boolean}} [options] - Pass false when the move
  *   came FROM the history (Back/Forward) so we do not add the same entry again.
  */
@@ -481,21 +476,13 @@ function calculateOverviewMetrics() {
 }
 
 /*
-  Renders the Overview cards, charts, ledger rows, upcoming events, and recent activity.
+  Renders the Overview cards, charts, ledger rows, upcoming events.
   It intentionally contains no Create Event or Add Officer actions.
 */
 function renderOverview() {
   const live = getElementById("overview-live");
   if (!live) return;
-  const evAY = (window.__sbgData?.events ?? []).filter(
-      (eventRecord) => eventRecord.date && getAcademicYearOfDate(eventRecord.date) === academicYearSelection.selected,
-    ),
-    registrationStatistics = getRegistrationStatistics(evAY);
-  const feed = [...getRecentRenewals(8), ...getRecentRegistrations(evAY, 8)]
-    .sort((firstActivity, secondActivity) => secondActivity.date.localeCompare(firstActivity.date))
-    .slice(0, 8);
   const overviewMetrics = calculateOverviewMetrics(),
-    memberStatistics = getMembershipStatistics(),
     academicYear = academicYearSelection.selected,
     largestOfficeOfficerCount = Math.max(1, ...overviewMetrics.perOffice.map(([, officerCount]) => officerCount)),
     largestMonthlyEventCount = Math.max(1, ...overviewMetrics.months.map((monthSlot) => monthSlot.eventCount));
@@ -531,7 +518,7 @@ function renderOverview() {
         )
         .join("")}</div></section>
     </div>
-    <div class="ov-grid">
+    <div>
       <section class="ov-block"><h2>Upcoming events</h2>${
         overviewMetrics.upcoming.length
           ? `<ul class="timeline">${[...overviewMetrics.upcoming]
@@ -546,47 +533,6 @@ function renderOverview() {
               .join("")}</ul>`
           : `<p class="empty-line">No upcoming published events in ${formatAcademicYearLabel(academicYear)}.</p>`
       }</section>
-      <section class="ov-block"><h2>Membership <span class="sample-tag">sample data</span></h2>
-        <div class="ov-ledger">${[
-          ["Active members", memberStatistics.active],
-          ["Renewal rate", memberStatistics.renewalRate == null ? "—" : memberStatistics.renewalRate + "%"],
-          ["New members", memberStatistics.newMemberCount],
-          ["Returning members", memberStatistics.returning],
-          ["Inactive members", memberStatistics.inactive],
-          [
-            "Growth vs previous A.Y.",
-            memberStatistics.growth == null ? "—" : (memberStatistics.growth > 0 ? "+" : "") + memberStatistics.growth,
-          ],
-        ]
-          .map(
-            ([rowLabel, rowValue]) =>
-              `<button class="ov-row" data-go="members"><span>${rowLabel}</span><i></i><b>${rowValue}</b></button>`,
-          )
-          .join("")}</div>
-        </section>
-    </div>
-    <div class="ov-grid">
-      <section class="ov-block"><h2>Registrations &amp; engagement <span class="sample-tag">sample data</span></h2>
-        <div class="ov-ledger">${[
-          ["Total registrations", registrationStatistics.total],
-          ["Confirmed", registrationStatistics.confirmed],
-          ["Pending", registrationStatistics.pending],
-          ["Average per event", registrationStatistics.averagePerEvent.toFixed(1)],
-          ["Unique participants", registrationStatistics.uniqueParticipants],
-          [
-            "Participation rate",
-            memberStatistics.active ? Math.round((registrationStatistics.uniqueParticipants / memberStatistics.active) * 100) + "%" : "—",
-          ],
-          ["In 2+ events", registrationStatistics.multiEventParticipants],
-          ["Avg events per participant", registrationStatistics.averageEventsPerParticipant.toFixed(1)],
-          ["Most participated", registrationStatistics.mostParticipatedEvent ? `${registrationStatistics.mostParticipatedEvent.title} (${registrationStatistics.mostParticipatedEvent.confirmedCount})` : "—"],
-        ]
-          .map(
-            ([rowLabel, rowValue]) =>
-              `<button class="ov-row" data-go="events"><span>${rowLabel}</span><i></i><b>${rowValue}</b></button>`,
-          )
-          .join("")}</div></section>
-      <section class="ov-block"><h2>Recent activity <span class="sample-tag">sample data</span></h2>${feed.length ? `<ul class="feed">${feed.map((activityItem) => `<li><time>${formatDate(activityItem.date, { month: "short", day: "numeric" })}</time><span>${escapeHtml(activityItem.text)}</span></li>`).join("")}</ul>` : '<p class="empty-line">No recent activity.</p>'}</section>
     </div>`;
 }
 
