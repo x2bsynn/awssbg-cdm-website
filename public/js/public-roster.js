@@ -13,7 +13,3 @@ export const officers = [
   // { name: "Full name", office: "Technology Office", position: "Web Developer", image: "/assets/people/officer.jpg", focalX: "50%", focalY: "50%" },
 ];
 
-// Optional public member directory, displayed below the officers only when populated.
-export const members = [
-  // { name: "Full name", position: "Member", image: "/assets/people/member.jpg" },
-];

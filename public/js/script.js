@@ -5,7 +5,7 @@ import {
   mascotFraming,
   eventCovers,
 } from "./public-content.js";
-import { directors, officers, members } from "./public-roster.js";
+import { directors, officers } from "./public-roster.js";
 const { pages, sections } = globalThis.AWSSBG_SITE_CONFIG || {
   pages: {
     about: false,
@@ -21,7 +21,6 @@ const { pages, sections } = globalThis.AWSSBG_SITE_CONFIG || {
     events: false,
     partners: false,
     join: false,
-    members: false,
   },
 };
 const $ = (s) => document.querySelector(s);
@@ -74,6 +73,8 @@ themeToggle?.addEventListener("click", () => {
   root.classList.add("theme-changing");
   try {
     const transition = document.startViewTransition(change);
+    transition.ready.catch(() => {});
+    transition.updateCallbackDone.catch(() => {});
     transition.finished
       .catch(() => {})
       .finally(() => {
@@ -229,7 +230,7 @@ function renderOfficers() {
     if (!groups.has(o.office)) groups.set(o.office, []);
     groups.get(o.office).push(o);
   });
-  if (!roster.length && !members.length) {
+  if (!roster.length) {
     const empty = $("#peopleUnavailable");
     if (empty) empty.hidden = false;
   } else {
@@ -244,12 +245,7 @@ function renderOfficers() {
     section.append(heading, grid);
     list.append(section);
   }
-  const memberList = $("#memberList");
-  const memberRoster = validPeople(members);
-  if (sections.members !== false && memberList && memberRoster.length) {
-    memberList.replaceChildren(...memberRoster.map(personCard));
-    $("#membersSection").hidden = false;
-  }
+
 }
 const dateFormat = new Intl.DateTimeFormat("en-PH", {
   dateStyle: "long",

@@ -15,9 +15,7 @@ import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
   Dashboard operations module.
   Handles Cognito authorization, events, officer records, officer/modals,
   dropdowns, custom pickers, and event/registration workspace interactions.
-  Uses ay.js for academic-year logic and members.js for shared member data.
 */
-// import { initMembershipAdmin } from "./membership-admin.js";
 import { fetchAuthSession, getCurrentUser, signOut } from "../amplify.js";
 import {
   academicYearSelection,
@@ -913,7 +911,7 @@ const VIEWS = {
   officers: "officers-management",
   structure: "officers-management",
   settings: "settings-view",
-  members: "members-view",
+  academic: "academic-view",
   reports: "reports-view",
 };
 const VIEW_LABELS = {
@@ -923,7 +921,7 @@ const VIEW_LABELS = {
   officers: "Officers & Structure",
   structure: "Officers & Structure",
   settings: "Settings",
-  members: "Members",
+  academic: "Academic Years",
   reports: "Reports & Analytics",
 };
 
@@ -961,9 +959,11 @@ function setOrgMode(mode, animate = true) {
  * @param {*} view - The name of the page, for example "overview", "events" or "members".
  */
 function showWorkspace(view = "overview") {
-  if (!VIEWS[view]) return;
+  if (!Object.hasOwn(VIEWS, view) || !getElementById(VIEWS[view])) view = "overview";
+  if (!getElementById(VIEWS[view])) return;
   new Set(Object.values(VIEWS)).forEach((elementId) => {
-    getElementById(elementId).hidden = VIEWS[view] !== elementId;
+    const element = getElementById(elementId);
+    if (element) element.hidden = VIEWS[view] !== elementId;
   });
   restartEntranceAnimation(getElementById(VIEWS[view]));
   if (VIEWS[view] === "officers-management") {
@@ -3331,7 +3331,6 @@ async function initializeDashboardForAdministrator(verifiedSession) {
 
   // Reveal the dashboard only after authorization has succeeded.
   document.querySelector(".app").hidden = false;
-  initMembershipAdmin(document.getElementById("members-view"), async () => (await fetchAuthSession()).tokens?.idToken?.toString());
 
   // Load both data sets at the same time. allSettled lets one list fail
   // (for example a temporary network problem) without blocking the other.
@@ -3387,7 +3386,6 @@ async function startDashboard() {
   } catch (error) {
     console.error("The dashboard could not finish loading:", error);
     document.querySelector(".app").hidden = false;
-  initMembershipAdmin(document.getElementById("members-view"), async () => (await fetchAuthSession()).tokens?.idToken?.toString());
     showNotice(
       "Part of the dashboard could not load. Please refresh the page.",
       "error",

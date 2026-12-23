@@ -1,7 +1,7 @@
 /*
   Shared helper functions used by several dashboard modules.
   Keeping them in one file avoids copy-pasting the same code into every module.
-  Imported by: dashboard-shell.js, reports.js, academic.js.
+  Imported by: dashboard-shell.js, members.js, registrations.js, reports.js, academic.js.
 */
 
 /**

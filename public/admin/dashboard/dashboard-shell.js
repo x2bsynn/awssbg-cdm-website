@@ -2,6 +2,7 @@
   Dashboard shell and overview module.
   Handles navigation, theme/sidebar state, the academic-year selector,
   Overview metrics, Settings, and shared table enhancement startup.
+  Imports member, registration, report, and academic-year modules.
 */
 import { escapeHtml, formatDate, getElementById, getLoadedDashboardData } from "./utilities.js";
 import "./reports.js";
@@ -12,6 +13,7 @@ import {
   academicYearSelection,
   formatAcademicYearLabel,
   getAcademicYearDateRange,
+  getAcademicYearOfDate,
   getTodayInManila,
   getOfficerSeatsForAcademicYear,
   getAcademicYearChoices,
@@ -101,7 +103,7 @@ const createIconSvg = (iconName) =>
 const NAVIGATION_ITEMS = [
   ["overview", "Overview", "dash"],
   ["organization", "Officers & Structure", "tree"],
-  ["events", "Events", "cal"],
+  ["events", "Registration & Events", "cal"],
   ["reports", "Reports & Analytics", "chart"],
   ["settings", "Settings", "sliders"],
 ];
@@ -177,6 +179,7 @@ function applyTheme(themeName, animate = false) {
       };
       // A skipped transition still commits the theme in the update callback.
       transition.ready.catch(() => {});
+      transition.updateCallbackDone.catch(() => {});
       transition.finished.then(cleanUp, cleanUp);
       return;
     } catch {
@@ -250,7 +253,7 @@ const KNOWN_VIEW_NAMES = new Set([
 ]);
 
 /**
- * Reads the page name from the address bar, for example ".../dashboard.html#events".
+ * Reads the page name from the address bar, for example ".../dashboard.html#members".
  * This is what makes links, the Back/Forward buttons and page refreshes land on
  * the right page without reloading the whole site.
  *
@@ -265,12 +268,12 @@ function getViewNameFromAddressBar() {
  * Shows another dashboard page: highlights its menu item, tells dashboard.js
  * to display the matching section, and records the move in the browser history.
  *
- * @param {string} viewName - The page to open, for example "events".
+ * @param {string} viewName - The page to open, for example "members".
  * @param {{shouldUpdateHistory?: boolean}} [options] - Pass false when the move
  *   came FROM the history (Back/Forward) so we do not add the same entry again.
  */
 function navigateToView(viewName, { shouldUpdateHistory = true } = {}) {
-  const next = viewName;
+  const next = KNOWN_VIEW_NAMES.has(viewName) ? viewName : "overview";
   currentViewName = next;
   document.querySelectorAll("#nav-list .nav-item").forEach((navigationButton) => {
     const isActivePage = navigationButton.dataset.view === (NAVIGATION_ITEM_BY_VIEW[next] ?? next);
@@ -476,7 +479,7 @@ function calculateOverviewMetrics() {
 }
 
 /*
-  Renders the Overview cards, charts, ledger rows, upcoming events.
+  Renders the Overview cards, charts, ledger rows, upcoming events, and recent activity.
   It intentionally contains no Create Event or Add Officer actions.
 */
 function renderOverview() {
@@ -518,7 +521,7 @@ function renderOverview() {
         )
         .join("")}</div></section>
     </div>
-    <div>
+    <div class="ov-grid">
       <section class="ov-block"><h2>Upcoming events</h2>${
         overviewMetrics.upcoming.length
           ? `<ul class="timeline">${[...overviewMetrics.upcoming]

@@ -38,4 +38,3 @@ README.txt
 # Python Lambda caches
 __pycache__/
 *.pyc
-.aws-sam/

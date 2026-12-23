@@ -19,7 +19,7 @@ export const pages = {
 };
 export const sections = {
   about: true, mascots: true, events: true, partners: true,
-  join: true, members: true,
+  join: true,
 };
 ```
 
@@ -48,7 +48,7 @@ Use matching office names to group officers. Optional `focalX: "50%", focalY: "3
 
 ## 3. Other manually managed content
 
-`public/js/public-content.js` contains the partner list, membership registration URL, timeline, mascot framing, and optional event-cover mapping. Add partner logos under `public/assets/partners/` and add `{ name: "Organization", logo: "/assets/partners/logo.png" }` to the partners array. DataCamp Donates is already configured. Set `membershipUrl` to the official HTTPS registration form when available; email remains the fallback. The mascot framing values remain exactly those supplied in V24; adjust zoom (scale), x (right/left %) and y (down/up %) in `mascotFraming` if necessary. Nimbus remains a silhouette.
+`public/js/public-content.js` contains the partner list, timeline, mascot framing, and optional event-cover mapping. Add partner logos under `public/assets/partners/` and add `{ name: "Organization", logo: "/assets/partners/logo.png" }` to the partners array. DataCamp Donates is already configured. Membership applications are paused; the old join route redirects to Contact. The mascot framing values remain exactly those supplied in V24; adjust zoom (scale), x (right/left %) and y (down/up %) in `mascotFraming` if necessary. Nimbus remains a silhouette.
 
 ## 4. Events and the required admin pubmat
 

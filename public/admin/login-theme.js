@@ -39,6 +39,8 @@ themeToggle?.addEventListener("click", () => {
   root.classList.add("theme-changing");
   try {
     const transition = document.startViewTransition(change);
+    transition.ready.catch(() => {});
+    transition.updateCallbackDone.catch(() => {});
     transition.finished
       .catch(() => {})
       .finally(() => {
