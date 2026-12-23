@@ -3,13 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 test("pubmat ratio accepts exact landscape 16:9 and rejects invalid dimensions", async () => {
-  const js = fs.readFileSync(
-    path.join(__dirname, "../public/admin/dashboard/event-pubmat.js"),
-    "utf8",
-  );
-  const { isLandscape16x9 } = await import(
-    "data:text/javascript;base64," + Buffer.from(js).toString("base64")
-  );
+  const moduleSource = (file) => fs.readFileSync(path.join(__dirname, "../public/admin/dashboard", file), "utf8");
+  const moduleUrl = (source) => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
+  const { isLandscape16x9 } = await import(moduleUrl(
+    moduleSource("event-pubmat.js").replace("./media-upload.js", moduleUrl(moduleSource("media-upload.js"))),
+  ));
   for (const [w, h] of [
     [1920, 1080],
     [1280, 720],

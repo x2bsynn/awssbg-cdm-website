@@ -4784,6 +4784,33 @@ html.theme-wave::view-transition-new(root) {
   border: 1px solid var(--line);
 }
 
+/* The existing banner's preview always occupies the same 16:9 slot. */
+.pubmat-preview[data-state] {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+
+.pubmat-preview[data-state] img {
+  display: none;
+}
+
+.pubmat-preview[data-state]::before {
+  color: var(--muted);
+  font-size: 12px;
+  content: "Loading banner…";
+}
+
+.pubmat-preview[data-state="unavailable"]::before {
+  content: "Preview unavailable";
+}
+
+/* Clearing the loading announcement shouldn't move the fields under it. */
+#event-form-panel .pubmat-upload.has-image + #pubmat-status {
+  display: block;
+  min-block-size: 1.5em;
+}
+
 .pubmat-preview img {
   display: block;
   width: 100%;

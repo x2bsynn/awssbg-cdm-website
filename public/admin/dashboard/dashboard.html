@@ -23,6 +23,7 @@
   <script>
     try { var d = document.documentElement; d.dataset.theme = localStorage.getItem("sbg-theme") || "dark"; d.dataset.sidebar = localStorage.getItem("sbg-sidebar") || "expanded"; } catch (e) { document.documentElement.dataset.theme = "dark"; document.documentElement.dataset.sidebar = "expanded"; }
   </script>
+  <script src="/admin/media-config.js"></script>
   <script type="module" src="./dashboard.js"></script>
   <script type="module" src="./dashboard-shell.js"></script>
   <link rel="icon" type="image/svg+xml" href="../../assets/awssbg-cdm-logo.svg" />
@@ -179,7 +180,7 @@
                       aria-hidden="true">*</span></label>
                   <span class="pubmat-ratio">16:9 landscape</span>
                 </div>
-                <input id="event-pubmat" type="file" accept="image/jpeg,image/png,image/webp" required hidden
+                <input id="event-pubmat" type="file" accept="image/jpeg,image/png,image/webp" hidden
                   aria-describedby="pubmat-help pubmat-status" />
                 <div id="pubmat-upload" class="pubmat-upload" role="group" aria-labelledby="pubmat-label">
                   <div id="pubmat-empty" class="pubmat-empty">
@@ -228,8 +229,7 @@
                     <circle cx="12" cy="12" r="9" />
                     <path d="M12 11v5m0-8h.01" />
                   </svg>
-                  <p><strong>Local preview only.</strong> Image storage is not connected yet. Saving will retain event
-                    details, not the selected image.</p>
+                  <p id="pubmat-storage-note-text"><strong>Publication material.</strong> New covers stay private until first published. Previously published covers may remain accessible by link.</p>
                 </div>
               </div>
 

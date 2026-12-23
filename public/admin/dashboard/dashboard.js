@@ -1,4 +1,9 @@
 import { createPubmatControl } from "./event-pubmat.js";
+import {
+  createMediaClient,
+  eventImageReference,
+  managedEventKey,
+} from "./media-upload.js";
 import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
 /*
   Dashboard operations module.
@@ -37,10 +42,19 @@ const OFFICERS_API_BASE_URL =
 const getElementById = (elementId) => document.getElementById(elementId);
 let noticeElement = getElementById("notice");
 const eventFormPanel = getElementById("event-form-panel");
-const eventPubmat = createPubmatControl();
 const eventsBody = getElementById("events-body");
 
 let idToken = null;
+const mediaClient = createMediaClient({
+  endpoint: window.AWSSBG_MEDIA_API,
+  getToken: () => idToken,
+});
+const eventPubmat = createPubmatControl({ mediaClient });
+if (!mediaClient.configured) {
+  getElementById("pubmat-storage-note-text").textContent =
+    "Image storage is not configured in this deployment. A new cover cannot be saved yet.";
+}
+let eventSaving = false;
 let eventRecords = [];
 // Read-only view of loaded records for the Overview (dashboard-shell.js).
 window.__sbgData = {
@@ -597,6 +611,7 @@ function closeEventForm() {
   Confirms unsaved event changes before closing and restores trigger focus.
 */
 function discardEventForm() {
+  if (eventSaving) return;
   if (
     eventFormHasChanges() &&
     !window.confirm("Discard unsaved event changes?")
@@ -611,6 +626,7 @@ function discardEventForm() {
   Opens a fresh event form with a fade/scale entrance and focuses the title field.
 */
 function openCreateForm() {
+  if (eventSaving) return;
   resetForm(false);
   eventFormPanel.hidden = false;
   eventFormPanel.classList.remove("event-form-leave");
@@ -728,6 +744,7 @@ function renderEvents() {
     edit.type = "button";
     edit.textContent = "Edit";
     edit.addEventListener("click", () => {
+      if (eventSaving) return;
       eventPubmat.reset(event);
       getElementById("event-id").value = event.eventId;
       getElementById("title").value = event.title ?? "";
@@ -755,14 +772,9 @@ function renderEvents() {
       getElementById("form-heading").textContent = "Edit event";
       eventFormPanel.hidden = false;
       eventFormBaseline = eventFormSnapshot();
-      eventFormPanel.classList.remove("event-form-leave");
-      eventFormPanel.classList.add("event-form-enter");
-      window.setTimeout(
-        () => eventFormPanel.classList.remove("event-form-enter"),
-        260,
-      );
-      getElementById("title").focus();
-      eventFormPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      eventFormPanel.classList.remove("event-form-leave", "event-form-enter");
+      getElementById("title").focus({ preventScroll: true });
+      eventFormPanel.scrollIntoView({ behavior: "instant", block: "start" });
     });
 
     const remove = document.createElement("button");
@@ -1664,7 +1676,7 @@ function renderOfficers() {
           </tbody>
         </table>
       </div>
-    
+
     `;
 
   // Connect each dynamically rendered Edit button to the officer modal.
@@ -2658,8 +2670,22 @@ document.addEventListener("click", (event) => {
   }
 });
 
+async function verifyMediaRecord(endpoint, predicate) {
+  // A write can be acknowledged before its list view catches up. Retry only the read.
+  for (const delay of [0, 400]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      if (predicate(await apiRequest(endpoint, { cache: "no-store" }))) return true;
+    } catch {
+      // The mutation has already been acknowledged. Never repeat it here.
+    }
+  }
+  return false;
+}
+
 getElementById("event-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (eventSaving) return;
 
   if (!eventPubmat.validate()) return;
   if (!validateOptionalTimeRange()) {
@@ -2696,57 +2722,75 @@ getElementById("event-form").addEventListener("submit", async (event) => {
     return;
   }
 
-  // Until the image storage/API contract is implemented, never imply that the local file will be saved.
-  if (
-    eventPubmat.needsStorage() &&
-    !window.confirm(
-      "The 16:9 pubmat is valid, but image storage is not connected. Save event details only? The selected image will NOT be uploaded or saved.",
-    )
-  )
-    return;
-  const draftButton = getElementById("save-draft-button");
-  const publishButton = getElementById("publish-button");
-
-  draftButton.disabled = true;
-  publishButton.disabled = true;
-
+  const selectedFile = eventPubmat.selectedFile();
+  const form = getElementById("event-form");
+  const controls = ["save-draft-button", "publish-button", "pubmat-choose", "pubmat-remove", "event-pubmat"].map(getElementById);
+  const clickedButton = event.submitter;
+  const originalLabel = clickedButton?.textContent;
+  eventSaving = true;
+  form.setAttribute("aria-busy", "true");
+  controls.forEach((control) => { control.disabled = true; });
+  if (clickedButton) clickedButton.textContent = selectedFile ? "Uploading cover…" : "Saving…";
+  let detailsSaved = false;
   try {
-    if (eventId) {
-      await apiRequest(
-        `${EVENTS_API_BASE_URL}/${encodeURIComponent(eventId)}`,
-        {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        },
-      );
-
-      showNotice(
-        action === "published"
-          ? "Event updated and published successfully."
-          : "Event saved as a draft successfully.",
-        "success",
-      );
+    let imageKey = null;
+    if (selectedFile) {
+      const cover = await uploadOnce("event", selectedFile, eventPubmat.setStatus);
+      imageKey = cover.key;
+      payload.coverImageUrl = cover.url;
     } else {
-      await apiRequest(EVENTS_API_BASE_URL, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-
-      showNotice(
-        action === "published"
-          ? "Event published successfully."
-          : "Event saved as a draft successfully.",
-        "success",
-      );
+      payload.coverImageUrl = eventPubmat.existingSource();
+      imageKey = managedEventKey(payload.coverImageUrl);
     }
 
+    if (clickedButton) clickedButton.textContent = "Saving…";
+    eventPubmat.setStatus("Saving event details…");
+    const result = await apiRequest(
+      eventId ? `${EVENTS_API_BASE_URL}/${encodeURIComponent(eventId)}` : EVENTS_API_BASE_URL,
+      { method: eventId ? "PUT" : "POST", body: JSON.stringify(payload) },
+    );
+    detailsSaved = true;
+
+    if (selectedFile || (imageKey && action === "published")) {
+      const savedId = eventId || result?.eventId || result?.id || result?.item?.eventId || result?.item?.id;
+      const verified = await verifyMediaRecord(EVENTS_API_BASE_URL, (data) =>
+        (Array.isArray(data) ? data : (data?.events ?? [])).some((record) =>
+          (!savedId || String(record.eventId ?? record.id) === String(savedId)) &&
+          eventImageReference(record) === payload.coverImageUrl &&
+          String(record.status).toLowerCase() === action,
+        ),
+      );
+      if (!verified) {
+        throw new Error("Event details were sent, but its saved cover could not be verified. Check the reloaded record before trying again.");
+      }
+    }
+
+    if (imageKey && action === "published") {
+      eventPubmat.setStatus("Making the cover visible on the public website…");
+      try {
+        await mediaClient.publishEvent(imageKey);
+      } catch {
+        throw new Error("The event was published, but the cover could not be made public. Reopen the event and publish again to retry the cover.");
+      }
+    }
+
+    showNotice(action === "published" ? "Event published successfully." : "Event saved as a draft successfully.", "success");
     resetForm();
     await loadEvents();
   } catch (error) {
-    showNotice(error.message, "error");
+    if (detailsSaved) {
+      // Avoid submitting a second record after the details API already returned success.
+      resetForm();
+      await loadEvents();
+    } else {
+      eventPubmat.setStatus(error.message || "Unable to save the event.", true);
+    }
+    showNotice(error.message || "Unable to save the event.", "error");
   } finally {
-    draftButton.disabled = false;
-    publishButton.disabled = false;
+    eventSaving = false;
+    controls.forEach((control) => { control.disabled = false; });
+    form.removeAttribute("aria-busy");
+    if (clickedButton && !detailsSaved) clickedButton.textContent = originalLabel;
   }
 });
 
