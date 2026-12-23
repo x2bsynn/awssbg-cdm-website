@@ -29,3 +29,7 @@ When adding a page or asset:
 AWS Amplify Auth and `oidc-client-ts` are maintained as npm dependencies and bundled for the browser by `scripts/build-admin.js`. Their source modules live in `src/admin/`; generated browser bundles are written to `public/admin/amplify.js` and `public/admin/auth.js`. The login page and dashboard preload the Amplify bundle, while the Cognito callback page preloads the OIDC bundle. Do not hand-edit generated bundle files.
 
 The root `amplify.yml` installs build dependencies and runs `npm run build:admin` before publishing `public/`. Local `npm run dev` and `npm start` run the same build automatically.
+
+## Admin media
+
+The separate SAM stack in `infrastructure/media/` uses a Cognito-authorized HTTP API, Lambda, private S3, and CloudFront. Only the published-event prefix is readable via CloudFront; officer photos and unpromoted draft images are not. See [Admin media deployment and smoke tests](admin-media-setup.md).
