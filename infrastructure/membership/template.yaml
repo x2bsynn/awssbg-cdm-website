@@ -1,0 +1,379 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: AWSSBG-CDM membership API, isolated DynamoDB records, and membership email processing
+Parameters:
+  CognitoIssuer:
+    Type: String
+    AllowedPattern: 'https://cognito-idp\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?/[A-Za-z0-9_-]+'
+    Description: Existing admin Cognito user pool issuer URL
+  CognitoClientId:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9]+'
+    Description: Existing admin Cognito app client ID
+  SiteOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:3000
+    AllowedPattern: 'https://[A-Za-z0-9.-]+|http://localhost:[0-9]+'
+    Description: Exact browser origins, comma-separated; omit trailing slashes and never use *
+  SenderEmail:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+'
+    Description: Verified SES From address in this stack's AWS Region
+  SenderIdentity:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9._+%@-]+'
+    Description: Existing SES identity name (the verified email address or domain)
+  SesConfigurationSet:
+    Type: String
+    Default: ''
+    AllowedPattern: '[A-Za-z0-9_-]*'
+    Description: Optional existing regional SES configuration set (for delivery event publishing)
+  EnableMailWorker:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Keep false when a staging stack must not deliver queued notifications
+Conditions:
+  MailEnabled: !Equals [!Ref EnableMailWorker, 'true']
+  TrackEmailDelivery: !Not [!Equals [!Ref SesConfigurationSet, '']]
+Resources:
+  OtpKey:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Dedicated membership OTP and session key; do not share with other Lambda functions
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+  IndexKey:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Stable key for membership lookup digests; never reuse as a transient authentication key
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+  MembershipTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+        - {AttributeName: ix, AttributeType: S}
+        - {AttributeName: ixSort, AttributeType: S}
+      GlobalSecondaryIndexes:
+        - IndexName: Lookup
+          KeySchema:
+            - {AttributeName: ix, KeyType: HASH}
+            - {AttributeName: ixSort, KeyType: RANGE}
+          Projection:
+            ProjectionType: ALL
+  MembershipApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 15
+        ThrottlingBurstLimit: 20
+        DetailedMetricsEnabled: false
+      CorsConfiguration:
+        AllowOrigins: !Ref SiteOrigins
+        AllowHeaders: [Authorization, Content-Type, Idempotency-Key]
+        AllowMethods: [GET, POST, PUT, OPTIONS]
+        MaxAge: 300
+      Auth:
+        DefaultAuthorizer: CognitoAdmin
+        Authorizers:
+          CognitoAdmin:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Ref CognitoIssuer
+              audience: [!Ref CognitoClientId]
+  MembershipHandler:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Runtime: nodejs24.x
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 25
+      Environment:
+        Variables:
+          MEMBERSHIP_TABLE: !Ref MembershipTable
+          SES_SENDER: !Ref SenderEmail
+          SES_CONFIGURATION_SET: !Ref SesConfigurationSet
+          OTP_SECRET: !Sub '{{resolve:secretsmanager:${OtpKey}:SecretString}}'
+          INDEX_SECRET: !Sub '{{resolve:secretsmanager:${IndexKey}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:ConditionCheckItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt MembershipTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${MembershipTable.Arn}/index/Lookup'
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SenderIdentity}'
+              Condition:
+                StringEquals:
+                  ses:FromAddress: !Ref SenderEmail
+      Events:
+        PublicSettings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/settings
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        VerificationStart:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/verification/start
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        VerificationConfirm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/verification/confirm
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        Apply:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/applications
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        MyMembership:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/my-membership
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        MyApplications:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /membership/my-applications
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        SettingsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/settings
+            Method: GET
+        SettingsPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/settings
+            Method: PUT
+        Applications:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/applications
+            Method: GET
+        ApplicationDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/applications/{ref}
+            Method: GET
+        ApplicationAction:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/applications/{ref}/action
+            Method: POST
+        Members:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/members
+            Method: GET
+        MemberDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/members/{uuid}
+            Method: GET
+        AddMember:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/members
+            Method: POST
+        MemberAction:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/members/{uuid}/action
+            Method: POST
+        Analytics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref MembershipApi
+            Path: /admin/membership/analytics
+            Method: GET
+  EmailWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Runtime: nodejs24.x
+      Handler: worker.handler
+      MemorySize: 256
+      Timeout: 55
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          MEMBERSHIP_TABLE: !Ref MembershipTable
+          SES_SENDER: !Ref SenderEmail
+          SES_CONFIGURATION_SET: !Ref SesConfigurationSet
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt MembershipTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['MAIL#*']
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${MembershipTable.Arn}/index/Lookup'
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: [OUTBOX]
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SenderIdentity}'
+              Condition:
+                StringEquals:
+                  ses:FromAddress: !Ref SenderEmail
+      Events:
+        Work:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Enabled: !If [MailEnabled, true, false]
+  LifecycleHandler:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Runtime: nodejs24.x
+      Handler: housekeeping.handler
+      MemorySize: 256
+      Timeout: 660
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          MEMBERSHIP_TABLE: !Ref MembershipTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:ConditionCheckItem]
+              Resource: !GetAtt MembershipTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['SETTINGS', 'MEM#*', 'MAIL#*']
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${MembershipTable.Arn}/index/Lookup'
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['ROSTER#*']
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt MembershipTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['MAIL#lifecycle-*']
+      Events:
+        Daily:
+          Type: Schedule
+          Properties:
+            Schedule: 'cron(0 0 * * ? *)'
+            Enabled: !If [MailEnabled, true, false]
+  LifecycleLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${LifecycleHandler}'
+      RetentionInDays: 30
+  DeliveryHandler:
+    Condition: TrackEmailDelivery
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Runtime: nodejs24.x
+      Handler: delivery.handler
+      MemorySize: 128
+      Timeout: 10
+      Environment:
+        Variables:
+          MEMBERSHIP_TABLE: !Ref MembershipTable
+          SES_CONFIGURATION_SET: !Ref SesConfigurationSet
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt MembershipTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['MAIL#*']
+      Events:
+        Feedback:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              account: [!Ref 'AWS::AccountId']
+              source: [aws.ses]
+              detail-type: [Email Delivered, Email Bounced, Email Complaint Received, Email Rejected, Email Delivery Delayed]
+  DeliveryLogs:
+    Condition: TrackEmailDelivery
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${DeliveryHandler}'
+      RetentionInDays: 30
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${MembershipHandler}'
+      RetentionInDays: 30
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${EmailWorker}'
+      RetentionInDays: 30
+Outputs:
+  MembershipApiUrl:
+    Value: !Sub 'https://${MembershipApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  MembershipTableName:
+    Value: !Ref MembershipTable
+  EmailWorkerFunctionName:
+    Value: !Ref EmailWorker
