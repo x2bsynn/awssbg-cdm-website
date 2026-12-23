@@ -17,8 +17,8 @@
     mascots: true,
     events: true, // Home carousel
     partners: true, // Home partners
-    join: true, // Membership panel
-    members: true, // Members within Officers
+    join: true, // Social and contact panel
+    members: false, // Members within Officers
   };
 
   const root = document.documentElement;

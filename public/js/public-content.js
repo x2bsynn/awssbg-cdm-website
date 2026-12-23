@@ -9,8 +9,6 @@ export const partners = [
   // { name: 'Partner organization', logo: '/assets/partners/organization.svg' },
 ];
 // Public leadership, officers and members are maintained in public-roster.js.
-// Set to the official registration form (HTTPS). Until then, the membership CTA uses email.
-export const membershipUrl = null;
 // Official organizational milestones supplied by the chapter.
 export const organizationTimeline = [
   {

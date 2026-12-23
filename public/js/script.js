@@ -1,7 +1,6 @@
 import "./shared-sky.js";
 import {
   partners,
-  membershipUrl,
   organizationTimeline,
   mascotFraming,
   eventCovers,
@@ -652,16 +651,6 @@ function renderDirectors() {
   if (empty) empty.hidden = !!roster.length;
 }
 if (!disabledPage) renderDirectors();
-const memberAction = $("#membershipAction");
-if (memberAction && membershipUrl) {
-  try {
-    const url = new URL(membershipUrl);
-    if (url.protocol === "https:") {
-      memberAction.href = url.href;
-      $("#membershipNote").hidden = true;
-    }
-  } catch {}
-}
 const timeline = $("#orgTimeline");
 if (timeline && organizationTimeline.length) {
   const nodes = organizationTimeline
