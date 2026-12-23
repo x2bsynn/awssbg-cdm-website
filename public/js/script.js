@@ -714,11 +714,3 @@ document.querySelectorAll(".mascot-card").forEach((card) => {
     }
   });
 });
-document.querySelectorAll(".meetup-mark").forEach((img) => {
-  const fallback = () => {
-    img.hidden = true;
-    img.nextElementSibling.hidden = false;
-  };
-  img.addEventListener("error", fallback, { once: true });
-  if (img.complete && !img.naturalWidth) fallback();
-});
