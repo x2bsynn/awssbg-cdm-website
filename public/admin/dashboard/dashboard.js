@@ -14,9 +14,10 @@ import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
 /*
   Dashboard operations module.
   Handles Cognito authorization, events, officer records, officer/modals,
-  dropdowns, custom pickers, and event workspace interactions.
-  Uses ay.js for academic-year logic.
+  dropdowns, custom pickers, and event/registration workspace interactions.
+  Uses ay.js for academic-year logic and members.js for shared member data.
 */
+import { initMembershipAdmin } from "./membership-admin.js";
 import { fetchAuthSession, getCurrentUser, signOut } from "../amplify.js";
 import {
   academicYearSelection,
@@ -912,15 +913,17 @@ const VIEWS = {
   officers: "officers-management",
   structure: "officers-management",
   settings: "settings-view",
+  members: "members-view",
   reports: "reports-view",
 };
 const VIEW_LABELS = {
   overview: "Overview",
-  events: "Events",
+  events: "Registration & Events",
   organization: "Officers & Structure",
   officers: "Officers & Structure",
   structure: "Officers & Structure",
   settings: "Settings",
+  members: "Members",
   reports: "Reports & Analytics",
 };
 
@@ -955,7 +958,7 @@ function setOrgMode(mode, animate = true) {
 /**
  * Shows one section of the dashboard and hides all the others.
  *
- * @param {*} view - The name of the page, for example "overview", "events" or "organization".
+ * @param {*} view - The name of the page, for example "overview", "events" or "members".
  */
 function showWorkspace(view = "overview") {
   if (!VIEWS[view]) return;
@@ -1696,7 +1699,7 @@ function renderOfficers() {
           </tbody>
         </table>
       </div>
-
+    
     `;
 
   // Connect each dynamically rendered Edit button to the officer modal.
@@ -3328,12 +3331,13 @@ async function initializeDashboardForAdministrator(verifiedSession) {
 
   // Reveal the dashboard only after authorization has succeeded.
   document.querySelector(".app").hidden = false;
+  initMembershipAdmin(document.getElementById("members-view"), async () => (await fetchAuthSession()).tokens?.idToken?.toString());
 
   // Load both data sets at the same time. allSettled lets one list fail
   // (for example a temporary network problem) without blocking the other.
   await Promise.allSettled([loadEvents(), loadOfficers()]);
 
-  // Open the page named in the address bar (for example "#events"), or the
+  // Open the page named in the address bar (for example "#members"), or the
   // Overview by default. dashboard-shell.js keeps the address bar up to date.
   const requestedViewName = window.location.hash.replace(/^#\/?/, "");
   showWorkspace(VIEWS[requestedViewName] ? requestedViewName : "overview");
@@ -3383,6 +3387,7 @@ async function startDashboard() {
   } catch (error) {
     console.error("The dashboard could not finish loading:", error);
     document.querySelector(".app").hidden = false;
+  initMembershipAdmin(document.getElementById("members-view"), async () => (await fetchAuthSession()).tokens?.idToken?.toString());
     showNotice(
       "Part of the dashboard could not load. Please refresh the page.",
       "error",
