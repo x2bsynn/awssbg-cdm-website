@@ -4158,3 +4158,366 @@ body:has(#officer-form-panel[open]) {
   z-index: 10050;
   min-width: 0;
 }
+
+/* Officer upload: reserve a square frame and keep the actions next to it. */
+#officer-form-panel .officer-photo-section h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.officer-photo-optional {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#officer-form-panel .officer-photo-card {
+  display: grid;
+  grid-template-columns: clamp(88px, 17vw, 132px) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--tint);
+}
+
+.officer-photo-frame {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  align-self: start;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.officer-photo-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 4px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.officer-photo-placeholder svg {
+  width: 26px;
+  height: 26px;
+}
+
+.officer-photo-frame:has(.officer-photo-preview:not([hidden])) .officer-photo-placeholder {
+  visibility: hidden;
+}
+
+#officer-form-panel .officer-photo-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#officer-form-panel .officer-photo-preview[hidden],
+#officer-form-panel #officer-photo-remove[hidden] {
+  display: none;
+}
+
+.officer-photo-details {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+#officer-form-panel .officer-photo-file .photo-filename {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#officer-form-panel #officer-photo-status {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+#officer-form-panel #officer-photo-status[data-state="ready"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.officer-photo-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.officer-photo-help span {
+  display: block;
+}
+
+.officer-photo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+}
+
+#officer-form-panel .officer-photo-actions .photo-choose-button,
+#officer-form-panel .officer-photo-actions #officer-photo-remove {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+#officer-form-panel .officer-photo-actions #officer-photo-remove {
+  padding-inline: 6px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+#officer-form-panel .officer-photo-actions #officer-photo-remove:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  #officer-form-panel .officer-photo-card {
+    gap: 12px;
+    padding: 10px;
+  }
+}
+
+@media (max-width: 350px) {
+  #officer-form-panel .officer-photo-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .officer-photo-frame {
+    width: min(110px, 100%);
+  }
+}
+
+#officer-photo-status:empty,
+#pubmat-status:empty {
+  display: none;
+}
+
+
+/* Crop mode is a separate view inside the officer dialog. Its footer
+   stays visible and the officer form remains mounted with its draft values. */
+#officer-form-panel .officer-photo-card [hidden],
+#officer-form-panel .officer-crop-controls[hidden],
+#officer-form-panel[data-photo-crop] > :is(.officer-modal-header, #officer-form) {
+  display: none !important;
+}
+#officer-form-panel[data-photo-crop] {
+  height: min(580px, calc(100dvh - 24px));
+}
+#officer-form-panel .officer-crop-controls {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+#officer-form-panel .officer-crop-header {
+  padding: 14px 22px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#officer-form-panel .officer-crop-header h2 {
+  margin: 3px 0 0;
+}
+#officer-form-panel .officer-crop-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(174px, .74fr);
+  align-items: center;
+  gap: 14px 20px;
+  padding: 12px 22px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#officer-form-panel .officer-crop-settings {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+#officer-form-panel .officer-crop-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+#officer-form-panel .officer-crop-surface {
+  position: relative;
+  width: min(100%, 310px, max(92px, calc(100dvh - 176px)));
+  justify-self: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+#officer-form-panel .officer-crop-surface.is-dragging { cursor: grabbing; }
+#officer-form-panel .officer-crop-surface:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+}
+#officer-form-panel .officer-crop-surface canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#officer-form-panel .officer-crop-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 98.8%, rgba(255,255,255,.85) 99.2% 100%, rgba(14,12,20,.55) 100%);
+}
+#officer-form-panel #officer-crop-help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+#officer-form-panel .officer-crop-zoom {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-size: 12px;
+}
+#officer-form-panel #officer-crop-zoom {
+  --zoom-progress: 0%;
+  --zoom-accent: var(--accent-ink);
+  --zoom-track: linear-gradient(to right, var(--zoom-accent) 0 var(--zoom-progress),
+    var(--line-strong) var(--zoom-progress) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+#officer-form-panel #officer-crop-zoom::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--zoom-track);
+}
+#officer-form-panel #officer-crop-zoom::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--zoom-track);
+}
+#officer-form-panel #officer-crop-zoom::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 2px solid var(--zoom-accent);
+  border-radius: 50%;
+  background: var(--surface, var(--white));
+  box-shadow: 0 1px 5px rgba(30, 14, 23, .25);
+}
+#officer-form-panel #officer-crop-zoom::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--zoom-accent);
+  border-radius: 50%;
+  background: var(--surface, var(--white));
+  box-shadow: 0 1px 5px rgba(30, 14, 23, .25);
+}
+#officer-form-panel #officer-crop-zoom:focus-visible {
+  outline: 2px solid var(--zoom-accent);
+  outline-offset: 2px;
+  border-radius: 9px;
+}
+#officer-form-panel #officer-crop-zoom:disabled {
+  opacity: .55;
+  cursor: default;
+}
+#officer-form-panel .officer-crop-zoom output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  justify-self: end;
+  min-width: 4ch;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--accent-ink);
+  background: var(--surface, var(--white));
+  text-align: center;
+}
+#officer-form-panel .officer-crop-zoom {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+@media (forced-colors: active) {
+  #officer-form-panel #officer-crop-zoom { appearance: auto; }
+  #officer-form-panel #officer-crop-zoom::-webkit-slider-runnable-track { background: CanvasText; }
+  #officer-form-panel #officer-crop-zoom::-moz-range-track { background: CanvasText; }
+}
+#officer-form-panel .officer-crop-actions,
+#officer-form-panel .officer-crop-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#officer-form-panel .officer-crop-actions {
+  justify-content: space-between;
+  padding: 10px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--raised, var(--white));
+}
+#officer-form-panel .officer-crop-actions .button {
+  min-height: 44px;
+  margin: 0;
+}
+#officer-form-panel #officer-crop-apply { min-width: 76px; }
+
+@media (max-width: 570px) {
+  #officer-form-panel[data-photo-crop] {
+    height: min(570px, calc(100dvh - 16px));
+  }
+  #officer-form-panel .officer-crop-body {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 7px;
+    padding: 8px 12px;
+  }
+  #officer-form-panel .officer-crop-surface {
+    width: min(100%, 260px, max(90px, calc(100dvh - 235px)));
+  }
+  #officer-form-panel .officer-crop-settings { gap: 3px; }
+  #officer-form-panel .officer-crop-header,
+  #officer-form-panel .officer-crop-actions { padding-inline: 12px; }
+  #officer-form-panel .officer-crop-actions .button { padding-inline: 10px; }
+}
+#officer-crop-status:empty { display: none; }

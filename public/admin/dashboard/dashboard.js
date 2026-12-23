@@ -1,8 +1,14 @@
 import { createPubmatControl } from "./event-pubmat.js";
+import { createStructurePhotos } from "./officer-structure-photos.js";
+import { CENTER_CROP, OFFICER_SOURCE_MAX_BYTES, createOfficerPhotoStore, drawOfficerCrop, exportOfficerCrop, officerCropRect, panOfficerCrop, readStoredOfficerPhoto, zoomOfficerCrop } from "./officer-photo-crop.js";
 import {
   createMediaClient,
   eventImageReference,
+  IMAGE_TYPES,
+  isPrivateOfficerKey,
+  isSquareImage,
   managedEventKey,
+  OFFICER_PHOTO_MAX_BYTES,
 } from "./media-upload.js";
 import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
 /*
@@ -50,6 +56,15 @@ const mediaClient = createMediaClient({
   getToken: () => idToken,
 });
 const eventPubmat = createPubmatControl({ mediaClient });
+const officerPhotoStore = createOfficerPhotoStore({
+  getSession: () => idToken,
+  load: (key, signal) => readStoredOfficerPhoto(key, {
+    preview: (photoKey) => mediaClient.preview(photoKey), signal,
+  }),
+});
+const structurePhotos = createStructurePhotos({
+  loadFile: mediaClient.configured ? (key) => officerPhotoStore.get(key) : undefined,
+});
 if (!mediaClient.configured) {
   getElementById("pubmat-storage-note-text").textContent =
     "Image storage is not configured in this deployment. A new cover cannot be saved yet.";
@@ -951,6 +966,11 @@ function showWorkspace(view = "overview") {
   });
   restartEntranceAnimation(getElementById(VIEWS[view]));
   if (VIEWS[view] === "officers-management") {
+    if (mediaClient.configured && idToken) {
+      const keys = [...new Set([...document.querySelectorAll("#officer-tree [data-private-officer-photo]")]
+        .map(card => card.dataset.privateOfficerPhoto))].slice(0,4);
+      keys.forEach(key => officerPhotoStore.get(key).catch(() => {}));
+    }
     const current =
       getElementById("officers-management").dataset.mode || "structure";
     setOrgMode(
@@ -1262,11 +1282,12 @@ function renderOfficerTree() {
       .map((part) => part[0].toUpperCase())
       .join("");
 
-  // Profile card: 1:1 photo (placeholder initials until uploads are connected), name, position, program, year.
+  // A private media key is never used as an image URL; start with initials.
   const card = (officer, role, lead = false) => {
-    const hasPhoto = /^(https?:|data:|\/)/.test(String(officer.photo ?? ""));
-    const photo = hasPhoto
-      ? `<img src="${escapeHTML(officer.photo)}" alt="" loading="lazy">`
+    const privatePhoto = isPrivateOfficerKey(officer.photo) ? officer.photo : "";
+    const legacyPhoto = !privatePhoto && /^(https?:|data:|\/)/.test(String(officer.photo ?? ""));
+    const photo = legacyPhoto
+      ? `<img src="${escapeHTML(officer.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
       : `<span>${escapeHTML(initials(officer.name))}</span>`;
     const detail = [
       programNames[officer.program] || officer.program,
@@ -1276,7 +1297,7 @@ function renderOfficerTree() {
       .join(" · ");
     return `
       <article class="op-card${lead ? " op-lead" : ""}">
-        <div class="op-photo">${photo}</div>
+        <div class="op-photo"${privatePhoto ? ` data-private-officer-photo="${escapeHTML(privatePhoto)}"` : ""}>${photo}</div>
         <div class="op-body">
           <span class="op-role">${escapeHTML(role || "Officer")}</span>
           <strong>${escapeHTML(officer.name)}</strong>
@@ -1426,6 +1447,7 @@ function renderOfficerTree() {
         ${node("functional", "Functional Offices", `${offices.length} offices`, officeNodes, "", true)}
       </div>
     </div>`;
+  structurePhotos.watch(tree);
 
   const setNode = (treeNode, open) => {
     treeNode.classList.toggle("is-open", open);
@@ -2092,6 +2114,23 @@ document.addEventListener("click", (event) => {
 
 let officerPhotoFile = null;
 let officerPhotoObjectUrl = null;
+let officerStoredPhoto = "";
+let officerOriginalPhoto = "";
+let officerPhotoRevision = 0;
+let officerPhotoLoading = false;
+let officerPhotoInvalid = false;
+let officerSaving = false;
+let officerUploadController = null;
+const stagedMedia = new WeakMap();
+
+async function uploadOnce(kind, file, setStatus, signal) {
+  let media = stagedMedia.get(file);
+  if (!media) {
+    media = await mediaClient.upload(kind, file, setStatus, signal);
+    stagedMedia.set(file, media);
+  }
+  return media;
+}
 
 /* ========================================
    OFFICER MODAL: FOCUS AND SCROLL CONTROL
@@ -2122,12 +2161,9 @@ function openOfficerModal(officer = null) {
 
   officerBirthdatePicker.reset();
 
-  // Reset optional photo selection; intentionally no image preview.
-  officerPhotoFile = null;
-  getElementById("officer-photo-file").value = "";
-  getElementById("officer-photo-file").dataset.existingPhoto = "";
-  getElementById("officer-photo-filename").textContent = "No photo selected";
-  getElementById("officer-photo-remove").hidden = true;
+  officerOriginalPhoto = typeof officer?.photo === "string" ? officer.photo : "";
+  officerStoredPhoto = officerOriginalPhoto;
+  resetOfficerPhoto();
 
   if (officer) {
     // Populate these fields when editing an existing officer.
@@ -2184,6 +2220,10 @@ function openOfficerModal(officer = null) {
  * Closes the officer dialog with a short exit animation.
  */
 function closeOfficerModal() {
+  if (officerSaving) {
+    officerUploadController?.abort();
+    return;
+  }
   const modal = getElementById("officer-form-panel");
 
   if (modal.open) {
@@ -2198,10 +2238,10 @@ function closeOfficerModal() {
 function restoreOfficerModalFocus() {
   document.body.classList.remove("officer-modal-open");
 
-  if (officerPhotoObjectUrl) {
-    URL.revokeObjectURL(officerPhotoObjectUrl);
-    officerPhotoObjectUrl = null;
-  }
+  officerPhotoRevision++;
+  discardCropSource();
+  officerPhotoFile = null;
+  clearOfficerPhotoPreview();
 
   if (officerModalReturnFocus?.isConnected) {
     officerModalReturnFocus.focus();
@@ -2222,6 +2262,12 @@ getElementById("officer-modal-close").addEventListener(
 );
 
 officerModal.addEventListener("close", restoreOfficerModalFocus);
+officerModal.addEventListener("cancel", (event) => {
+  if (officerCropOpen) {
+    event.preventDefault();
+    if (!officerCropBusy) officerCropCancel.click();
+  } else if (officerSaving) event.preventDefault();
+});
 
 /* ========================================
    OFFICER FORM VALIDATION
@@ -2232,45 +2278,361 @@ const officerBirthdatePicker = bindBirthdatePicker(
 );
 const formatOfficerBirthdate = formatBirthdate;
 
-// Photo selection only. No image preview is shown; persistent upload storage is separate.
-getElementById("officer-photo-file").addEventListener("change", () => {
-  const file = getElementById("officer-photo-file").files?.[0];
-  const filename = getElementById("officer-photo-filename");
-  const removeButton = getElementById("officer-photo-remove");
-  if (!file) {
-    filename.textContent = "No photo selected";
-    removeButton.hidden = true;
-    officerPhotoFile = null;
-    return;
+const officerPhotoInput = getElementById("officer-photo-file");
+const officerPhotoPreview = getElementById("officer-photo-preview");
+const officerPhotoChoose = getElementById("officer-photo-choose");
+const officerPhotoName = getElementById("officer-photo-filename");
+const officerPhotoRemove = getElementById("officer-photo-remove");
+officerPhotoPreview.referrerPolicy = "no-referrer";
+
+function setOfficerPhotoStatus(text, error = false, state = "") {
+  const status = getElementById("officer-photo-status");
+  status.textContent = text;
+  status.dataset.state = error ? "error" : state;
+  status.classList.toggle("pubmat-error", error);
+  const cropStatus = getElementById("officer-crop-status");
+  if (cropStatus) {
+    cropStatus.textContent = text;
+    cropStatus.classList.toggle("pubmat-error", error);
   }
-  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-  if (!allowedTypes.includes(file.type)) {
-    showNotice("Choose a JPG, PNG, or WebP image file.", "error");
-    getElementById("officer-photo-file").value = "";
-    filename.textContent = "No photo selected";
-    officerPhotoFile = null;
-    removeButton.hidden = true;
-    return;
+  officerPhotoChoose.setAttribute("aria-invalid", String(error));
+}
+
+function clearOfficerPhotoPreview() {
+  if (officerPhotoObjectUrl) URL.revokeObjectURL(officerPhotoObjectUrl);
+  officerPhotoObjectUrl = null;
+  officerPhotoPreview.hidden = true;
+  officerPhotoPreview.removeAttribute("src");
+}
+
+function showOfficerPhoto(src) {
+  officerPhotoPreview.src = src;
+  officerPhotoPreview.hidden = false;
+}
+
+function resetOfficerPhoto() {
+  const token = ++officerPhotoRevision;
+  discardCropSource();
+  clearOfficerPhotoPreview();
+  officerPhotoFile = null;
+  officerPhotoLoading = false;
+  officerPhotoInvalid = false;
+  officerPhotoInput.value = "";
+  officerPhotoName.textContent = officerStoredPhoto ? "Current officer photo" : "No photo selected";
+  officerPhotoName.removeAttribute("title");
+  officerPhotoChoose.textContent = officerStoredPhoto ? "Replace photo" : "Choose photo";
+  officerPhotoRemove.hidden = !officerStoredPhoto;
+  officerPhotoRemove.textContent = "Remove photo";
+  showCropEditor(false);
+  setOfficerPhotoStatus("");
+  if (isPrivateOfficerKey(officerStoredPhoto)) {
+    setOfficerPhotoStatus("Loading private photo…");
+    officerPhotoStore.get(officerStoredPhoto).then((file) => {
+      if (token !== officerPhotoRevision || officerPhotoFile) return;
+      officerPhotoObjectUrl = URL.createObjectURL(file);
+      showOfficerPhoto(officerPhotoObjectUrl);
+      if (!cropDownload) setOfficerPhotoStatus("");
+    }).catch(() => {
+      if (token !== officerPhotoRevision) return;
+      setOfficerPhotoStatus("Preview unavailable. The current photo will be kept unless you replace or remove it.");
+    });
+  } else if (officerStoredPhoto) {
+    try {
+      const source = new URL(officerStoredPhoto, location.origin);
+      if (source.protocol === "https:" || source.origin === location.origin) {
+        showOfficerPhoto(source.href);
+      }
+    } catch {
+      // Keep the legacy reference when saving unrelated profile fields.
+    }
   }
-  if (file.size > 5 * 1024 * 1024) {
-    showNotice("The photo must be 5 MB or smaller.", "error");
-    getElementById("officer-photo-file").value = "";
-    filename.textContent = "No photo selected";
-    officerPhotoFile = null;
-    removeButton.hidden = true;
-    return;
-  }
-  officerPhotoFile = file;
-  filename.textContent = file.name;
-  removeButton.hidden = false;
+}
+
+officerPhotoChoose.addEventListener("click", () => officerPhotoInput.click());
+officerPhotoPreview.addEventListener("error", () => {
+  if (!officerPhotoPreview.getAttribute("src")) return;
+  clearOfficerPhotoPreview();
+  if (officerStoredPhoto) setOfficerPhotoStatus("Preview unavailable. The current photo will be kept unless you replace or remove it.");
 });
 
-getElementById("officer-photo-remove").addEventListener("click", () => {
+const officerCropAdjust = getElementById("officer-photo-adjust");
+const officerCropCanvas = getElementById("officer-photo-canvas");
+const officerCropControls = getElementById("officer-crop-controls");
+const officerCropApply = getElementById("officer-crop-apply");
+const officerCropCancel = getElementById("officer-crop-cancel");
+const officerCropCenter = getElementById("officer-crop-center");
+const officerCropSurface = getElementById("officer-crop-surface");
+const officerCropZoom = getElementById("officer-crop-zoom");
+const officerCropZoomValue = getElementById("officer-crop-zoom-value");
+const officerFormScroll = getElementById("officer-form").querySelector(".officer-modal-body");
+let officerFormScrollTop = 0;
+let cropSource = null;
+let officerCropOpen = false;
+let appliedCrop = CENTER_CROP;
+let workingCrop = CENTER_CROP;
+let officerCropBusy = false;
+let cropDrag = null;
+let readyPhotoStatus = "";
+let cropDownload = null;
+
+function endOfficerDrag() {
+  if (cropDrag && officerCropSurface.hasPointerCapture(cropDrag.id)) {
+    const {id} = cropDrag;
+    cropDrag = null;
+    officerCropSurface.releasePointerCapture(id);
+  }
+  cropDrag = null;
+  officerCropSurface.classList.remove("is-dragging");
+}
+function showCropEditor(open) {
+  const wasOpen = officerCropOpen;
+  if (open && !wasOpen) officerFormScrollTop = officerFormScroll.scrollTop;
+  officerCropOpen = open;
+  officerCropControls.hidden = !open;
+  officerModal.toggleAttribute("data-photo-crop",open);
+  officerModal.setAttribute("aria-labelledby",open ? "officer-crop-heading" : "officer-form-heading");
+  if (!open && wasOpen) officerFormScroll.scrollTop = officerFormScrollTop;
+  const pickedPhoto = Boolean(cropSource && officerPhotoFile);
+  const savedPhoto = isPrivateOfficerKey(officerStoredPhoto) && mediaClient.configured;
+  officerCropAdjust.hidden = open || (!pickedPhoto && !savedPhoto);
+  officerCropAdjust.textContent = pickedPhoto ? "Adjust crop" : "Edit photo";
+  officerCropAdjust.disabled = Boolean(cropDownload);
+  if (!open) {
+    endOfficerDrag();
+    officerCropCanvas.width = 1;
+    officerCropCanvas.height = 1;
+  }
+}
+function discardCropSource() {
+  cropDownload?.abort();
+  cropDownload = null;
+  const previous = cropSource;
+  cropSource = null;
+  appliedCrop = workingCrop = CENTER_CROP;
+  officerCropBusy = false;
+  officerCropApply.disabled = officerCropCancel.disabled = officerCropCenter.disabled = officerCropZoom.disabled = false;
+  showCropEditor(false);
+  if (previous) URL.revokeObjectURL(previous.url);
+}
+function reflectCrop(settings) {
+  workingCrop = { ...settings };
+  officerCropZoom.value = String(workingCrop.zoom);
+  const zoomPercent = Math.round(workingCrop.zoom * 100);
+  officerCropZoomValue.textContent = `${zoomPercent}%`;
+  officerCropZoom.setAttribute("aria-valuetext", `${zoomPercent}% zoom`);
+  officerCropZoom.style.setProperty("--zoom-progress", `${(workingCrop.zoom - 1) * 50}%`);
+  if (cropSource && officerCropOpen)
+    drawOfficerCrop(officerCropCanvas, cropSource.image, workingCrop, 512);
+}
+function panCrop(dx, dy, start = workingCrop) {
+  if (!cropSource || !officerCropOpen || officerCropBusy) return;
+  const {naturalWidth: w, naturalHeight: h} = cropSource.image;
+  reflectCrop(panOfficerCrop(w,h,start,dx,dy,officerCropSurface.clientWidth));
+}
+function changeCropZoom(value) {
+  if (!cropSource || !officerCropOpen || officerCropBusy) return;
+  const {naturalWidth: w, naturalHeight: h} = cropSource.image;
+  reflectCrop(zoomOfficerCrop(w,h,workingCrop,value));
+}
+function stageOfficerPhoto(file, width, height, adjusted) {
+  clearOfficerPhotoPreview();
+  officerPhotoLoading = false;
+  officerPhotoInvalid = false;
+  officerPhotoFile = file;
+  officerPhotoObjectUrl = URL.createObjectURL(file);
+  showOfficerPhoto(officerPhotoObjectUrl);
+  officerPhotoChoose.textContent = "Replace photo";
+  officerPhotoRemove.hidden = false;
+  officerPhotoRemove.textContent = "Discard selection";
+  readyPhotoStatus = `${adjusted ? "Square crop ready" : "Ready to upload"} · ${width} × ${height} px`;
+  setOfficerPhotoStatus(readyPhotoStatus, false, "ready");
+  showCropEditor(false);
+}
+async function makeSquareOfficerPhoto(source, settings, guard) {
+  const result = await exportOfficerCrop(document.createElement("canvas"), source.image, source.file, settings);
+  if (!guard()) return;
+  if (result.file.size > OFFICER_PHOTO_MAX_BYTES) {
+    throw new Error("The square output exceeds 5 MB. Try a smaller photo.");
+  }
+  appliedCrop = { ...settings };
+  stageOfficerPhoto(result.file, result.pixels, result.pixels, true);
+}
+
+function openOfficerCrop() {
+  showCropEditor(true);
+  reflectCrop(appliedCrop);
+  setOfficerPhotoStatus("");
+  officerCropSurface.focus({preventScroll:true});
+}
+
+officerCropAdjust.addEventListener("click", async () => {
+  if (officerSaving || officerCropOpen || cropDownload || officerPhotoLoading) return;
+  if (cropSource && (officerPhotoFile || cropSource.savedKey === officerStoredPhoto)) {
+    openOfficerCrop();
+    return;
+  }
+  const key = officerStoredPhoto;
+  if (officerPhotoInvalid || !isPrivateOfficerKey(key) || !mediaClient.configured) return;
+  const revision = officerPhotoRevision;
+  const controller = new AbortController();
+  cropDownload = controller;
+  officerPhotoLoading = true;
+  showCropEditor(true);
+  officerCropApply.disabled = officerCropCenter.disabled = officerCropZoom.disabled = true;
+  officerCropCancel.focus({preventScroll:true});
+  setOfficerPhotoStatus("Loading the preview…");
+  const current = () => revision === officerPhotoRevision && cropDownload === controller;
+  let objectUrl = "";
+  try {
+    const file = await officerPhotoStore.get(key);
+    if (!current()) return;
+    const image = new Image();
+    objectUrl = URL.createObjectURL(file);
+    image.src = objectUrl;
+    await image.decode();
+    if (!current()) return;
+    officerCropRect(image.naturalWidth, image.naturalHeight);
+    cropSource = {image, file, url:objectUrl, savedKey:key};
+    objectUrl = "";
+    appliedCrop = CENTER_CROP;
+    openOfficerCrop();
+  } catch (error) {
+    if (current()) {
+      showCropEditor(false);
+      setOfficerPhotoStatus(error.message || "Could not open the saved photo.", true);
+    }
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    if (current()) {
+      cropDownload = null;
+      officerPhotoLoading = false;
+      officerCropAdjust.disabled = false;
+      officerCropApply.disabled = officerCropCenter.disabled = officerCropZoom.disabled = false;
+      if (!officerCropOpen) officerCropAdjust.focus({preventScroll:true});
+    }
+  }
+});
+officerCropZoom.addEventListener("input", () => changeCropZoom(Number(officerCropZoom.value)));
+officerCropSurface.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || !event.isPrimary || cropDrag || officerCropBusy || !officerCropOpen) return;
+  event.preventDefault();
+  officerCropSurface.focus({preventScroll:true});
+  cropDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,start:{...workingCrop}};
+  officerCropSurface.setPointerCapture(event.pointerId);
+  officerCropSurface.classList.add("is-dragging");
+});
+officerCropSurface.addEventListener("pointermove", (event) => {
+  if (cropDrag?.id !== event.pointerId) return;
+  panCrop(event.clientX-cropDrag.x,event.clientY-cropDrag.y,cropDrag.start);
+});
+for (const type of ["pointerup","pointercancel","lostpointercapture"]) {
+  officerCropSurface.addEventListener(type, (event) => {
+    if (cropDrag?.id === event.pointerId) endOfficerDrag();
+  });
+}
+officerCropSurface.addEventListener("keydown", (event) => {
+  if (!officerCropOpen || officerCropBusy || event.altKey || event.ctrlKey || event.metaKey) return;
+  const step = event.shiftKey ? 20 : 5;
+  const directions = { ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step] };
+  if (Object.hasOwn(directions,event.key)) {
+    event.preventDefault();
+    panCrop(...directions[event.key]);
+  } else if (event.key === "+" || event.key === "=" || event.key === "-") {
+    event.preventDefault();
+    changeCropZoom(workingCrop.zoom + (event.key === "-" ? -0.1 : 0.1));
+  }
+});
+officerCropCenter.addEventListener("click", () => reflectCrop(CENTER_CROP));
+officerCropCancel.addEventListener("click", () => {
+  if (cropDownload) {
+    cropDownload.abort();
+    cropDownload = null;
+    officerPhotoLoading = false;
+    officerCropApply.disabled = officerCropCenter.disabled = officerCropZoom.disabled = false;
+  }
+  showCropEditor(false);
+  setOfficerPhotoStatus(officerPhotoFile ? readyPhotoStatus : "", false, officerPhotoFile ? "ready" : "");
+  officerCropAdjust.focus();
+});
+officerCropApply.addEventListener("click", async () => {
+  if (!officerCropOpen || officerCropBusy || !cropSource || officerSaving) return;
+  const source = cropSource;
+  const settings = { ...workingCrop };
+  officerCropBusy = true;
+  officerCropApply.disabled = officerCropCancel.disabled = officerCropCenter.disabled = officerCropZoom.disabled = true;
+  endOfficerDrag();
+  setOfficerPhotoStatus("Preparing your crop…");
+  try {
+    await makeSquareOfficerPhoto(source, settings, () => cropSource === source && officerCropOpen);
+    if (cropSource === source) officerCropAdjust.focus();
+  } catch (error) {
+    if (cropSource === source) setOfficerPhotoStatus(error.message || "Could not crop the photo.", true);
+  } finally {
+    if (cropSource === source) {
+      officerCropBusy = false;
+      officerCropApply.disabled = officerCropCancel.disabled = officerCropCenter.disabled = officerCropZoom.disabled = false;
+    }
+  }
+});
+
+officerPhotoInput.addEventListener("change", () => {
+  if (officerSaving) return;
+  const file = officerPhotoInput.files?.[0];
+  if (!file) return;
+  const token = ++officerPhotoRevision;
+  discardCropSource();
+  clearOfficerPhotoPreview();
   officerPhotoFile = null;
-  getElementById("officer-photo-file").value = "";
-  getElementById("officer-photo-file").dataset.existingPhoto = "";
-  getElementById("officer-photo-filename").textContent = "No photo selected";
-  getElementById("officer-photo-remove").hidden = true;
+  officerPhotoInvalid = false;
+  officerPhotoLoading = false;
+  officerPhotoRemove.hidden = false;
+  officerPhotoRemove.textContent = "Discard selection";
+  officerPhotoName.textContent = file.name;
+  officerPhotoName.title = file.name;
+
+  const invalid = (message) => {
+    if (token !== officerPhotoRevision) return;
+    discardCropSource();
+    clearOfficerPhotoPreview();
+    officerPhotoInput.value = "";
+    officerPhotoLoading = false;
+    officerPhotoInvalid = true;
+    setOfficerPhotoStatus(message, true);
+  };
+  if (!IMAGE_TYPES.has(file.type) || file.size < 1 || file.size > OFFICER_SOURCE_MAX_BYTES) {
+    invalid("Choose a JPG, PNG or WebP image up to 15 MB. The uploaded square must be 5 MB or less.");
+    return;
+  }
+
+  officerPhotoLoading = true;
+  setOfficerPhotoStatus("Checking photo…");
+  const image = new Image();
+  const source = { image, file, url: URL.createObjectURL(file) };
+  cropSource = source;
+  const current = () => token === officerPhotoRevision && cropSource === source;
+  image.onload = async () => {
+    if (!current()) return;
+    try {
+      const { naturalWidth: w, naturalHeight: h } = image;
+      officerCropRect(w, h);
+      if (isSquareImage(w, h) && file.size <= OFFICER_PHOTO_MAX_BYTES) {
+        stageOfficerPhoto(file, w, h, false);
+        return;
+      }
+      setOfficerPhotoStatus("Centering the square crop…");
+      await makeSquareOfficerPhoto(source, CENTER_CROP, current);
+    } catch (error) {
+      invalid(error.message || "Could not crop the photo.");
+    }
+  };
+  image.onerror = () => invalid("This image could not be opened. Choose another file.");
+  image.src = source.url;
+});
+
+officerPhotoRemove.addEventListener("click", () => {
+  if (!officerPhotoInput.files.length && !officerPhotoInvalid && !officerPhotoFile) officerStoredPhoto = "";
+  resetOfficerPhoto();
+  officerPhotoChoose.focus();
 });
 
 getElementById("new-officer-button").addEventListener("click", () => {
@@ -2431,6 +2793,16 @@ getElementById("officer-list").addEventListener("click", async (event) => {
 
 getElementById("officer-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (officerSaving) return;
+  if (officerCropOpen) {
+    setOfficerPhotoStatus("Choose Done or Cancel before saving.", true);
+    officerCropApply.focus();
+    return;
+  }
+  if (officerPhotoLoading || officerPhotoInvalid) {
+    officerPhotoChoose.focus();
+    return;
+  }
   const action = event.submitter?.value;
 
   if (action !== "draft" && action !== "published") {
@@ -2526,7 +2898,7 @@ getElementById("officer-form").addEventListener("submit", async (event) => {
     personalEmail: getElementById("officer-personal-email").value.trim(),
     contactNumber: getElementById("officer-contact").value.trim(),
     birthdate: getElementById("officer-birthdate").value,
-    photo: getElementById("officer-photo-file").dataset.existingPhoto || "",
+    photo: officerStoredPhoto,
     positions,
   };
 
@@ -2556,47 +2928,72 @@ getElementById("officer-form").addEventListener("submit", async (event) => {
   const clickedButton = event.submitter;
 
   const originalLabels = buttons.map((button) => button.textContent);
+  const selectedPhoto = officerPhotoFile;
+  const cancelButton = getElementById("officer-form-cancel");
+  const closeButton = getElementById("officer-modal-close");
+  const cancelLabel = cancelButton.textContent;
+  officerUploadController = selectedPhoto ? new AbortController() : null;
+  closeButton.disabled = true;
+  cancelButton.disabled = !selectedPhoto;
+  if (selectedPhoto) cancelButton.textContent = "Cancel upload";
+  const photoChanged = Boolean(selectedPhoto) || officerStoredPhoto !== officerOriginalPhoto;
+  officerSaving = true;
+  officerPhotoChoose.disabled = officerPhotoRemove.disabled = officerCropAdjust.disabled = true;
+  officerPhotoInput.disabled = true;
+  form.setAttribute("aria-busy", "true");
+  buttons.forEach((button) => { button.disabled = true; });
 
-  buttons.forEach((button) => {
-    button.disabled = true;
-  });
-
-  if (clickedButton) {
-    clickedButton.textContent = "Saving...";
-  }
+  if (clickedButton) clickedButton.textContent = selectedPhoto ? "Uploading photo…" : "Saving…";
 
   try {
+    if (selectedPhoto) {
+      const image = await uploadOnce("officer", selectedPhoto, setOfficerPhotoStatus, officerUploadController.signal);
+      if (officerUploadController.signal.aborted) throw new Error("Upload canceled. Your selection is still here.");
+      officerUploadController = null;
+      cancelButton.disabled = true;
+      cancelButton.textContent = cancelLabel;
+      payload.photo = image.key;
+      setOfficerPhotoStatus("Saving officer record…");
+    }
+    if (clickedButton) clickedButton.textContent = "Saving…";
     const url = officerId
       ? `${OFFICERS_API_BASE_URL}/${encodeURIComponent(officerId)}`
       : OFFICERS_API_BASE_URL;
 
-    await apiRequest(url, {
+    const result = await apiRequest(url, {
       method: officerId ? "PUT" : "POST",
-      body: JSON.stringify({
-        ...payload,
-        status: action,
-      }),
+      body: JSON.stringify({ ...payload, status: action }),
     });
 
-    showNotice(
-      action === "published"
-        ? officerId
-          ? "Officer updated and published successfully."
-          : "Officer published successfully."
-        : officerId
-          ? "Officer changes saved as draft."
-          : "Officer saved as draft.",
-      "success",
-    );
+    let verified = true;
+    if (photoChanged) {
+      const savedId = officerId || result?.officerId || result?.id || result?.item?.officerId || result?.item?.id;
+      verified = await verifyMediaRecord(OFFICERS_API_BASE_URL, (data) =>
+        Array.isArray(data?.items) && data.items.some((record) => {
+          const matchesRecord = savedId ? String(record.officerId ?? record.id) === String(savedId) : Boolean(payload.photo);
+          return matchesRecord && (record.photo || "") === payload.photo;
+        }),
+      );
+    }
 
-    closeOfficerModal();
+    if (!verified) {
+      showNotice("Officer details were sent, but the saved photo change could not be verified. Check the reloaded record before trying again.", "error");
+    } else {
+      showNotice(action === "published" ? "Officer published successfully." : "Officer saved as a draft successfully.", "success");
+    }
+    officerModal.close();
     await loadOfficers();
   } catch (error) {
-    showNotice(
-      error.message || "Unable to save officer. Please try again.",
-      "error",
-    );
+    if (selectedPhoto) setOfficerPhotoStatus(error.message || "Unable to save the photo.", true);
+    showNotice(error.message || "Unable to save officer. Please try again.", "error");
   } finally {
+    officerSaving = false;
+    officerUploadController = null;
+    cancelButton.disabled = closeButton.disabled = false;
+    cancelButton.textContent = cancelLabel;
+    officerPhotoChoose.disabled = officerPhotoRemove.disabled = officerCropAdjust.disabled = false;
+    officerPhotoInput.disabled = false;
+    form.removeAttribute("aria-busy");
     buttons.forEach((button, index) => {
       button.disabled = false;
       button.textContent = originalLabels[index];
