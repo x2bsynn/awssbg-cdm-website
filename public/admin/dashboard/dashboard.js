@@ -17,7 +17,7 @@ import { bindBirthdatePicker, formatBirthdate } from "./birthdate-picker.js";
   dropdowns, custom pickers, and event/registration workspace interactions.
   Uses ay.js for academic-year logic and members.js for shared member data.
 */
-import { initMembershipAdmin } from "./membership-admin.js";
+// import { initMembershipAdmin } from "./membership-admin.js";
 import { fetchAuthSession, getCurrentUser, signOut } from "../amplify.js";
 import {
   academicYearSelection,
