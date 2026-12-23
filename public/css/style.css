@@ -5420,10 +5420,15 @@ html.theme-changing .hero-snow {
    margin-top: 22px
 }
 
-.social-mark {
+.meetup-mark {
    width: 21px;
    height: 21px;
    object-fit: contain
+}
+
+.meetup-fallback {
+   font-size: .59rem;
+   font-weight: 700
 }
 
 .footer-wordmark {
@@ -6059,11 +6064,11 @@ html[data-motion=paused] .event-marquee-belt {
    object-fit: contain
 }
 
-.social-mark {
+.meetup-mark {
    filter: brightness(0) invert(1)
 }
 
-html[data-theme=light] .social-mark {
+html[data-theme=light] .meetup-mark {
    filter: brightness(0) saturate(100%) invert(20%) sepia(19%) saturate(1069%) hue-rotate(157deg) brightness(94%) contrast(92%)
 }
 
@@ -6613,12 +6618,12 @@ html[data-theme=dark] .legacy-layout em {
    transition: color .25s, text-shadow .25s
 }
 
-/* Preserve the monochrome social icon filters instead of replacing it on hover. */
-.social-icons a:is(:hover, :focus-visible) .social-mark {
+/* Preserve the monochrome Meetup filter instead of replacing it on hover. */
+.social-icons a:is(:hover, :focus-visible) .meetup-mark {
    filter: brightness(0) invert(1) drop-shadow(0 0 5px #f6b5d47a)
 }
 
-html[data-theme=light] .social-icons a:is(:hover, :focus-visible) .social-mark {
+html[data-theme=light] .social-icons a:is(:hover, :focus-visible) .meetup-mark {
    filter: brightness(0) saturate(100%) invert(20%) sepia(19%) saturate(1069%) hue-rotate(157deg) brightness(94%) contrast(92%)
 }
 
@@ -6707,6 +6712,13 @@ html[data-theme=light] .social-icons a:is(:hover, :focus-visible) .social-mark {
    .v19-event:is(:hover, :focus-within) .event-art .event-cover {
       transform: none
    }
+}
+
+/* Readable fallback for the remote Meetup mark if the asset is unavailable. */
+.meetup-fallback:not([hidden]) {
+   display: block;
+   font-size: .56rem;
+   line-height: 1.1
 }
 
 /* V24 — approved Polar mockups. Vector snow is drawn on the tops of the glyphs;
