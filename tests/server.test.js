@@ -58,11 +58,13 @@ test("admin portal checks for an existing Cognito administrator session", () => 
 
   assert.match(homepage, /class="nav-login" href="\/admin\/"/);
   assert.match(homepage, /Admin portal/);
-  assert.match(loginPage, /redirectIfAdministratorSessionExists/);
-  assert.match(loginPage, /getCurrentUser\(\)/);
-  assert.match(loginPage, /fetchAuthSession\(\)/);
-  assert.match(loginPage, /groups\.includes\("Admins"\)/);
-  assert.match(loginPage, /\/admin\/dashboard\/dashboard\.html/);
+  const loginScript = fs.readFileSync(path.join(__dirname, "../public/admin/login.js"), "utf8");
+  assert.match(loginPage, /type="module" src="\.\/login\.js"/);
+  assert.match(loginScript, /redirectIfAdministratorSessionExists/);
+  assert.match(loginScript, /getCurrentUser\(\)/);
+  assert.match(loginScript, /fetchAuthSession\(\)/);
+  assert.match(loginScript, /groups\.includes\("Admins"\)/);
+  assert.match(loginScript, /\/admin\/dashboard\/dashboard\.html/);
 });
 
 
@@ -91,7 +93,7 @@ test("Admin Portal dependencies are bundled locally and preloaded", () => {
   assert.doesNotMatch(amplifySource + oidcSource, /https:\/\/esm\.sh/);
   assert.match(loginPage, /rel="modulepreload" href="\.\/amplify\.js"/);
   assert.match(loginPage, /id="status"[^>]*>Checking your administrator session/);
-  assert.match(loginPage, /id="login-form" hidden/);
+  assert.match(loginPage, /id="login-form"[^>]*\bhidden\b/);
   assert.match(callbackPage, /rel="modulepreload" href="\.\/auth\.js"/);
   assert.match(dashboardPage, /rel="modulepreload" href="\.\.\/amplify\.js"/);
 });

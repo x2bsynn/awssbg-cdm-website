@@ -849,3 +849,96 @@ html[data-motion=paused] .polar-login .login-back svg {
 html[data-motion=paused] .polar-login .login-back span {
   transition: none;
 }
+/* Password setup and recovery share the sign-in card and follow its mobile width. */
+.polar-login .auth-form:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: .55rem;
+  text-align: left;
+}
+
+.polar-login #first-password-form,
+.polar-login #forgot-password-panel {
+  margin-top: 1rem;
+}
+
+.polar-login #first-password-form label {
+  font-size: .85rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.polar-login #first-password-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: .65rem .8rem;
+  margin-bottom: .4rem;
+  border: 1px solid var(--auth-outline);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--auth-input);
+  font: inherit;
+  font-size: 16px;
+}
+
+.polar-login #recovery-code {
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .35em;
+}
+
+.polar-login .auth-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.polar-login .auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 .65rem;
+}
+
+.polar-login .auth-text-button,
+.polar-login #login-form > .auth-text-button {
+  display: inline-block;
+  justify-self: start;
+  width: auto;
+  min-height: 44px;
+  border: 0;
+  padding: .15rem .3rem;
+  margin: 0;
+  text-transform: none;
+  text-align: left;
+  font: inherit;
+  font-size: .85rem;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  color: var(--text);
+  background: none;
+  box-shadow: none;
+}
+
+.polar-login .auth-text-button:disabled,
+.polar-login #login-form > .auth-text-button:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.polar-login .auth-form :focus-visible,
+.polar-login .auth-text-button:focus-visible {
+  outline: 2px solid var(--line-strong, #5b9ebe);
+  outline-offset: 2px;
+}
+
+.polar-login .auth-text-button:hover:not(:disabled),
+.polar-login #login-form > .auth-text-button:hover:not(:disabled) {
+  color: var(--auth-focus);
+  background: none;
+  box-shadow: none;
+  filter: none;
+}
